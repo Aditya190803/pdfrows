@@ -17,12 +17,13 @@ Settings (environment variables):
                           "closed" (only the very first account can sign up)
 """
 import datetime
+import io
 import logging
 import os
 import secrets
 from pathlib import Path
 
-from flask import Flask, request, send_from_directory
+from flask import Flask, Request, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 log = logging.getLogger("pdfrows.web")
@@ -31,9 +32,18 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
        "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 
 
+class InMemoryRequest(Request):
+    """Keeps uploaded files in memory. Werkzeug's default writes any upload over 500 KB to a
+    temporary file on disk; MAX_CONTENT_LENGTH already bounds the size held in memory."""
+
+    def _get_file_stream(self, total_content_length, content_type, filename=None, content_length=None):
+        return io.BytesIO()
+
+
 def create_app(test_config: dict | None = None) -> Flask:
     home = Path(os.environ.get("PDFROWS_HOME") or Path.home() / ".pdfrows") / "web"
     app = Flask(__name__, instance_path=str(home.resolve()), static_folder="static")
+    app.request_class = InMemoryRequest   # uploaded PDFs never touch the disk
     # Private folder: it holds the user database and the session key.
     Path(app.instance_path).mkdir(mode=0o700, parents=True, exist_ok=True)
 
