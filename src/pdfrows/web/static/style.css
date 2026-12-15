@@ -1,0 +1,65 @@
+:root {
+  --bg: #f6f7f9; --card: #fff; --text: #1d2329; --muted: #66707a; --line: #dde1e6;
+  --accent: #2357d9; --accent-text: #fff; --ok-bg: #e8f5ec; --ok-line: #9fd3ae;
+  --warn-bg: #fff6e0; --err-bg: #fdecec; --err-line: #f0a8a8; --head: #f0f2f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171a; --card: #1c2025; --text: #e6e9ec; --muted: #9aa3ad; --line: #2e343b;
+    --accent: #6e9bff; --accent-text: #0d1117; --ok-bg: #16301f; --ok-line: #2f6b40;
+    --warn-bg: #352b12; --err-bg: #3a1c1c; --err-line: #7a3434; --head: #242a30;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 1.5rem; margin: 0 0 12px; }
+h2 { font-size: 1.1rem; margin: 18px 0 8px; }
+h2:first-child { margin-top: 0; }
+.topbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+.brand { font-weight: 700; }
+.tag { font-weight: 400; font-size: .8rem; color: var(--muted); margin-left: 6px; }
+nav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.narrow { max-width: 420px; margin: 40px auto; }
+.muted { color: var(--muted); }
+.note { background: var(--warn-bg); padding: 8px 10px; border-radius: 6px; }
+label { display: block; margin-bottom: 10px; }
+input:not([type=checkbox]), select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); }
+label > input:not([type=checkbox]) { display: block; width: 100%; margin-top: 4px; }
+button { font: inherit; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button.link { border: none; background: none; color: var(--accent); padding: 0; text-decoration: underline; }
+button.navbtn.active { border-color: var(--accent); color: var(--accent); }
+button.small { padding: 2px 8px; font-size: .85rem; }
+button:disabled { opacity: .5; cursor: default; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 28px 12px; border: 2px dashed var(--line); border-radius: 10px; cursor: pointer; text-align: center; }
+.drop.over, .drop:hover { border-color: var(--accent); }
+.flash { padding: 10px 12px; border-radius: 8px; margin-bottom: 16px; border: 1px solid var(--err-line); background: var(--err-bg); }
+.flash.ok { border-color: var(--ok-line); background: var(--ok-bg); }
+.banner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center; background: var(--ok-bg); border-color: var(--ok-line); }
+.fields { padding-left: 24px; margin: 0 0 10px; }
+.fields li { margin-bottom: 6px; }
+.fields li .row { gap: 6px; }
+.fields input.fname { width: 220px; max-width: 100%; }
+.warnings { margin: 0 0 8px; padding-left: 20px; color: var(--muted); }
+.tablewrap { overflow-x: auto; max-height: 520px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 8px; }
+table.grid { border-collapse: collapse; width: 100%; font-size: .9rem; }
+.grid th, .grid td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; white-space: nowrap; vertical-align: top; }
+.grid thead th { position: sticky; top: 0; background: var(--head); z-index: 1; }
+.grid th select { width: 100%; min-width: 120px; margin-top: 4px; }
+.grid td.skip { color: var(--muted); opacity: .55; }
+.grid .detlabel { font-weight: 600; }
+.savebar { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.savebar input { flex: 1 1 240px; }
+.pill { font-size: .75rem; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); }
+.pill.pending { background: var(--warn-bg); }
+.pill.approved { background: var(--ok-bg); }
+.pill.rejected { background: var(--err-bg); }
+@media (max-width: 600px) {
+  .topbar { flex-direction: column; align-items: flex-start; }
+  .narrow { margin: 16px auto; }
+}

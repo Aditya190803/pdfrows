@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PDF to CSV</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">PDF&nbsp;→&nbsp;CSV <span class="tag">rules-based, no AI</span></div>
+  <nav id="nav" hidden>
+    <button class="navbtn" data-view="extract">Extract</button>
+    <button class="navbtn" data-view="templates">Templates</button>
+    <button class="navbtn" data-view="admin" id="nav-admin" hidden>Users</button>
+    <span id="whoami" class="muted"></span>
+    <button id="logout" class="link">Sign out</button>
+  </nav>
+</header>
+
+<main>
+  <div id="flash" class="flash" hidden></div>
+
+  <!-- Sign in / register -->
+  <section id="view-auth" class="view card narrow" hidden>
+    <h1 id="auth-title">Sign in</h1>
+    <p id="first-user-note" class="note" hidden>No accounts exist yet. The first account you create becomes the <b>admin</b> and approves everyone else.</p>
+    <form id="auth-form">
+      <label>Username <input name="username" autocomplete="username" required minlength="3" maxlength="64"></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required minlength="8"></label>
+      <button type="submit" class="primary" id="auth-submit">Sign in</button>
+    </form>
+    <p class="muted"><button class="link" id="auth-toggle">Create an account</button></p>
+  </section>
+
+  <!-- Waiting for approval -->
+  <section id="view-pending" class="view card narrow" hidden>
+    <h1>Waiting for approval</h1>
+    <p>Your account <b id="pending-name"></b> was created. An admin needs to approve it before you can extract PDFs. Check back later.</p>
+    <button id="pending-refresh">Check again</button>
+  </section>
+
+  <!-- Extract -->
+  <section id="view-extract" class="view" hidden>
+    <div class="card">
+      <h2>1. Upload a PDF</h2>
+      <label id="drop" class="drop">
+        <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+        <span><b>Choose a PDF</b> or drop it here</span>
+        <small class="muted">Text-based PDFs only. The file is processed in memory and never stored.</small>
+      </label>
+      <p id="busy" class="muted" hidden>Reading layout…</p>
+    </div>
+
+    <div id="matched" class="card banner" hidden>
+      <div>
+        <b>Layout recognised.</b> Extracted automatically with template
+        <b id="matched-name"></b> <span class="muted" id="matched-meta"></span>
+      </div>
+      <div class="row">
+        <button id="matched-edit">Edit mapping</button>
+      </div>
+    </div>
+
+    <div id="mapping" class="card" hidden>
+      <h2>2. Choose your fields</h2>
+      <p class="muted">Output columns follow this order. Tick <i>required</i> to drop rows where that field is empty (e.g. totals lines).</p>
+      <ol id="fields" class="fields"></ol>
+      <form id="add-field" class="row">
+        <input id="new-field" placeholder="New field name" maxlength="60">
+        <button type="submit">Add field</button>
+        <span class="muted">Presets:</span>
+        <button type="button" class="preset" data-preset="Date,Description,Debit,Credit,Balance">Bank statement</button>
+        <button type="button" class="preset" data-preset="Item,Quantity,Unit Price,Amount">Invoice</button>
+      </form>
+
+      <h2>3. Map detected columns</h2>
+      <p class="muted" id="detect-meta"></p>
+      <ul id="warnings" class="warnings"></ul>
+      <p class="muted">Pick a field for each detected column, or <i>Skip</i>. Map two columns to the same field to merge them.</p>
+      <div class="tablewrap"><table id="detected" class="grid"></table></div>
+    </div>
+
+    <div id="results" class="card" hidden>
+      <h2 id="results-title">Results</h2>
+      <div class="row">
+        <button id="download" class="primary">Download CSV</button>
+        <span id="results-meta" class="muted"></span>
+      </div>
+      <div class="tablewrap"><table id="output" class="grid"></table></div>
+      <form id="save-template" class="row savebar">
+        <span><b>Save this mapping as a template</b> so matching PDFs are extracted automatically next time:</span>
+        <input id="template-name" placeholder="Template name, e.g. Example Bank statement" maxlength="100" required>
+        <button type="submit" class="primary" id="save-btn">Save template</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Templates -->
+  <section id="view-templates" class="view card" hidden>
+    <h2>Your templates</h2>
+    <p class="muted">Templates are private to your account. A new PDF whose column layout matches a template is extracted automatically.</p>
+    <div class="tablewrap"><table id="tpl-table" class="grid"></table></div>
+    <p id="tpl-empty" class="muted" hidden>No templates yet. Map a PDF on the Extract tab and save it.</p>
+  </section>
+
+  <!-- Admin -->
+  <section id="view-admin" class="view card" hidden>
+    <h2>Users</h2>
+    <div class="tablewrap"><table id="users-table" class="grid"></table></div>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
