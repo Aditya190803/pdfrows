@@ -282,7 +282,7 @@ def test_uploads_stay_in_memory(app, monkeypatch):
         raise AssertionError("upload was written to a temporary file")
 
     monkeypatch.setattr(formparser, "SpooledTemporaryFile", no_disk)
-    monkeypatch.setattr(formparser, "TemporaryFile", no_disk)
+    monkeypatch.setattr(formparser, "TemporaryFile", no_disk, raising=False)   # only on some platforms
     big = b"%PDF-1.4\n" + b"0" * 2_000_000
     with app.test_request_context("/api/extract", method="POST", headers=H,
                                   data={"file": (io.BytesIO(big), "big.pdf")},
