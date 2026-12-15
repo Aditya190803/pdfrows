@@ -11,8 +11,10 @@ from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
 from . import extractor as ex
+from .normalize import check_type
 
 MATCH_THRESHOLD = 0.75
+FORMAT_VERSION = 2
 
 
 @dataclass
@@ -23,13 +25,16 @@ class Template:
     signature: list[dict]               # layout fingerprint of the PDF it was taught on
     required: list[str] = field(default_factory=list)
     times_used: int = 0
+    types: dict[str, str] = field(default_factory=dict)   # field -> "number" / "date:dmy" / ...
 
     # ---------------------------------------------------------------- build
 
     @classmethod
     def from_assign(cls, name: str, table: ex.Table, fields: Sequence[str],
-                    assign: Sequence[str | None], required: Iterable[str] = ()) -> "Template":
+                    assign: Sequence[str | None], required: Iterable[str] = (),
+                    types: Mapping[str, str] | None = None) -> "Template":
         """assign[i] = field name for detected column i, or None to skip."""
+        name = _check_name(name)
         fields = _check_fields(fields)
         assign = [a if a in fields else None for a in assign]
         if len(assign) != len(table.columns):
@@ -38,13 +43,15 @@ class Template:
             raise ValueError("Map at least one detected column to a field.")
         sig = table.signature()
         cols = [s | {"field": a} for s, a in zip(sig, assign) if a]
-        return cls(name, list(fields), cols, sig, [r for r in required if r in fields])
+        return cls(name, list(fields), cols, sig, [r for r in required if r in fields],
+                   types=_check_types(types, fields))
 
     @classmethod
     def from_mapping(cls, name: str, table: ex.Table, mapping: Mapping[str, str | int | Sequence[str | int]],
-                     required: Iterable[str] = ()) -> "Template":
+                     required: Iterable[str] = (), types: Mapping[str, str] | None = None) -> "Template":
         """mapping = {field: column or [columns]} in output order. A column is its header
-        label (case-insensitive) or 0-based index. Several columns are merged."""
+        label (case-insensitive) or 0-based index. Several columns are merged.
+        types = {field: "number" | "date:dmy" | ...} optional value clean-up."""
         assign: list[str | None] = [None] * len(table.columns)
         for fname, refs in mapping.items():
             if isinstance(refs, (str, int)):
@@ -54,7 +61,7 @@ class Template:
                 if assign[i] is not None and assign[i] != fname:
                     raise ValueError(f"Column {ref!r} is mapped to both {assign[i]!r} and {fname!r}.")
                 assign[i] = fname
-        return cls.from_assign(name, table, list(mapping), assign, required)
+        return cls.from_assign(name, table, list(mapping), assign, required, types)
 
     # ---------------------------------------------------------------- use
 
@@ -65,16 +72,34 @@ class Template:
         return ex.resolve_template(self.columns, table.signature())
 
     def apply(self, table: ex.Table) -> list[list[str]]:
-        return ex.apply_mapping(table.rows, self.fields, self.assignment(table), self.required)
+        return ex.apply_mapping(table.rows, self.fields, self.assignment(table), self.required, self.types)
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        return {"format": FORMAT_VERSION} | asdict(self)
 
     @classmethod
     def from_dict(cls, d: dict) -> "Template":
         return cls(name=d["name"], fields=list(d["fields"]), columns=list(d["columns"]),
                    signature=list(d["signature"]), required=list(d.get("required") or []),
-                   times_used=int(d.get("times_used") or 0))
+                   times_used=int(d.get("times_used") or 0), types=dict(d.get("types") or {}))
+
+
+def _check_name(name: str) -> str:
+    name = str(name).strip()
+    if not name or len(name) > 100:
+        raise ValueError("Template names must be 1-100 characters.")
+    return name
+
+
+def _check_types(types: Mapping[str, str] | None, fields: Sequence[str]) -> dict[str, str]:
+    out = {}
+    for f, t in (types or {}).items():
+        if f not in fields:
+            raise ValueError(f"Type given for unknown field {f!r}.")
+        t = check_type(t)
+        if t != "text":
+            out[f] = t
+    return out
 
 
 def _check_fields(fields: Sequence[str]) -> list[str]:
@@ -120,7 +145,14 @@ class TemplateStore:
     def save(self, tpl: Template) -> Path:
         self.path.mkdir(parents=True, exist_ok=True)
         p = self._file(tpl.name)
-        tmp = p.with_suffix(".json.tmp")
+        if p.exists():
+            try:
+                other = json.loads(p.read_text(encoding="utf-8")).get("name", "")
+            except ValueError:
+                other = tpl.name
+            if other.lower() != tpl.name.lower():
+                raise ValueError(f"Template name {tpl.name!r} clashes with existing template {other!r}; pick another name.")
+        tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(tpl.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(p)
         return p
@@ -161,9 +193,11 @@ class Result:
         return [dict(zip(self.fields, r)) for r in self.rows]
 
 
-def to_csv(fields: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
+def to_csv(fields: Sequence[str], rows: Iterable[Sequence[str]], delimiter: str = ",") -> str:
+    """CSV text (RFC 4180, CRLF line ends). Cells that a spreadsheet would run as a formula
+    are prefixed with ' so opening the file is safe."""
     buf = io.StringIO()
-    w = csv.writer(buf, lineterminator="\r\n")
+    w = csv.writer(buf, lineterminator="\r\n", delimiter=delimiter)
     w.writerow([ex.csv_safe(f) for f in fields])
     for r in rows:
         r = list(r)
@@ -173,18 +207,21 @@ def to_csv(fields: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
 
 def extract(pdf, store: TemplateStore | None = None, template: Template | str | None = None,
             mapping: Mapping | None = None, required: Iterable[str] = (),
-            save_as: str | None = None) -> Result:
+            save_as: str | None = None, types: Mapping[str, str] | None = None,
+            **detect_options) -> Result:
     """One-call extraction.
 
     - `mapping` given: use it (and save it as template `save_as` if given).
     - `template` given (object or name in `store`): use that template.
     - otherwise: auto-match against the templates in `store`; raises NoTemplateMatch
       (carrying the detected table) if none matches.
+
+    detect_options go to detect_table: password, pages, ocr, merge_wrapped, max_pages.
     """
-    table = ex.detect_table(pdf)
+    table = ex.detect_table(pdf, **detect_options)
     store = store or TemplateStore()
     if mapping is not None:
-        tpl = Template.from_mapping(save_as or "unsaved", table, mapping, required)
+        tpl = Template.from_mapping(save_as or "unsaved", table, mapping, required, types)
         if save_as:
             store.save(tpl)
         return Result(tpl.fields, tpl.apply(table), tpl if save_as else None, None, table)
