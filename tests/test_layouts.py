@@ -67,6 +67,32 @@ def test_page_selection(samples):
             pdfrows.detect_table(path, pages=bad)
 
 
+def test_parse_pages_rules():
+    from pdfrows import parse_pages
+
+    assert parse_pages(None, 5) == [0, 1, 2, 3, 4]
+    assert parse_pages("1-3,5", 5) == [0, 1, 2, 4]
+    assert parse_pages("-1", 5) == [4]
+    assert parse_pages("-5", 5) == [0]
+    assert parse_pages("-2--1", 5) == [3, 4]
+    assert parse_pages("2-3,3,1", 5) == [0, 1, 2]
+    assert parse_pages([1, -1], 5) == [0, 4]
+    # A negative number past the first page is an error, not some other page.
+    for bad in ("-6", "-10", "6", "0", "3-1", "1-6", [6], [-6], [0]):
+        with pytest.raises(ValueError):
+            parse_pages(bad, 5)
+
+
+def test_parse_pages_huge_range_is_rejected_quickly():
+    from pdfrows import parse_pages
+
+    # Used to build a list of every number in the range before checking it.
+    with pytest.raises(ValueError, match="does not exist"):
+        parse_pages("1-999999999999", 5)
+    with pytest.raises(ValueError, match="does not exist"):
+        parse_pages("-999999999999--1", 5)
+
+
 def test_page_limit(samples):
     with pytest.raises(ExtractionError, match="limit is 1"):
         pdfrows.detect_table(samples["dir"] / "bank_statement.pdf", max_pages=1)

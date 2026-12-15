@@ -141,36 +141,35 @@ def parse_pages(spec, page_count: int) -> list[int]:
         return list(range(page_count))
     if isinstance(spec, int):
         spec = [spec]
+    pages: set[int] = set()
     if isinstance(spec, str):
-        items: list[int] = []
         for part in spec.replace(" ", "").split(","):
             if not part:
                 continue
             m = re.fullmatch(r"(-?\d+)(?:-(-?\d+))?", part)
             if not m:
                 raise ValueError(f"Bad page range {part!r}: use e.g. 1-3,5 or -1 for the last page.")
-            a = int(m.group(1))
-            b = int(m.group(2)) if m.group(2) is not None else a
-            a, b = (_page_no(a, page_count), _page_no(b, page_count))
+            # Check both ends before expanding, so "1-999999999" cannot build a huge list.
+            a = _page_no(int(m.group(1)), page_count)
+            b = _page_no(int(m.group(2)), page_count) if m.group(2) is not None else a
             if a > b:
                 raise ValueError(f"Bad page range {part!r}: start is after end.")
-            items.extend(range(a, b + 1))
-        spec = items
-    out = sorted({_page_no(int(p), page_count) if int(p) < 1 else int(p) for p in spec})
-    if not out:
+            pages.update(range(a, b + 1))
+    else:
+        pages = {_page_no(int(p), page_count) for p in spec}
+    if not pages:
         raise ValueError("No pages selected.")
-    bad = [p for p in out if not 1 <= p <= page_count]
-    if bad:
-        raise ValueError(f"Page {bad[0]} does not exist (this PDF has {page_count} page(s)).")
-    return [p - 1 for p in out]
+    return [p - 1 for p in sorted(pages)]
 
 
 def _page_no(n: int, page_count: int) -> int:
-    if n < 0:
-        return page_count + 1 + n
+    """1-based page number for n (negative counts from the end); raises if it does not exist."""
     if n == 0:
         raise ValueError("Pages are numbered from 1.")
-    return n
+    p = page_count + 1 + n if n < 0 else n
+    if not 1 <= p <= page_count:
+        raise ValueError(f"Page {n} does not exist (this PDF has {page_count} page(s)).")
+    return p
 
 
 def read_layout(pdf, *, password: str | None = None, pages=None, ocr: bool = False,
