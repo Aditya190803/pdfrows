@@ -1,4 +1,5 @@
 """Web app: security headers, sign-in limits, sessions, validation and upload options."""
+import io
 import os
 import sqlite3
 
@@ -270,3 +271,22 @@ def test_data_folder_is_private(tmp_path, monkeypatch):
     web = tmp_path / "home" / "web"
     assert web.stat().st_mode & 0o077 == 0
     assert (web / "secret_key").stat().st_mode & 0o077 == 0
+
+
+def test_uploads_stay_in_memory(app, monkeypatch):
+    """Werkzeug spools uploads over 500 KB to a temporary file; the app must not."""
+    import werkzeug.formparser as formparser
+    from flask import request
+
+    def no_disk(*_a, **_kw):
+        raise AssertionError("upload was written to a temporary file")
+
+    monkeypatch.setattr(formparser, "SpooledTemporaryFile", no_disk)
+    monkeypatch.setattr(formparser, "TemporaryFile", no_disk, raising=False)   # only on some platforms
+    big = b"%PDF-1.4\n" + b"0" * 2_000_000
+    with app.test_request_context("/api/extract", method="POST", headers=H,
+                                  data={"file": (io.BytesIO(big), "big.pdf")},
+                                  content_type="multipart/form-data"):
+        f = request.files["file"]
+        assert isinstance(f.stream, io.BytesIO)
+        assert f.read() == big
