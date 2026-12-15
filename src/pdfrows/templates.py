@@ -145,6 +145,9 @@ class TemplateStore:
     def save(self, tpl: Template) -> Path:
         self.path.mkdir(parents=True, exist_ok=True)
         p = self._file(tpl.name)
+        # File names compare case-insensitively on macOS and Windows, so do the same everywhere:
+        # "Bank" and "bank" are one template, and saving either updates the same file.
+        p = next((f for f in self.path.glob("*.json") if f.name.lower() == p.name.lower()), p)
         if p.exists():
             try:
                 other = json.loads(p.read_text(encoding="utf-8")).get("name", "")
