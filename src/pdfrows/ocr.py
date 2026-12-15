@@ -20,6 +20,10 @@ import shutil
 import subprocess
 
 DPI = 300
+# Largest image a page is rendered to for OCR (an A2 page at 300 DPI is about 35 million
+# pixels). A PDF can declare a page of 200 x 200 inches, which at 300 DPI would need
+# several GB of memory; such pages are rendered at a lower resolution instead.
+MAX_PIXELS = 40_000_000
 
 
 def tesseract_cmd() -> str | None:
@@ -65,13 +69,22 @@ def _render(pdf_bytes: bytes, page_index: int, password: str | None, dpi: int) -
     doc = pdfium.PdfDocument(pdf_bytes, password=password or None)
     try:
         page = doc[page_index]
-        scale = dpi / 72
+        scale = render_scale(*page.get_size(), dpi)
         img = page.render(scale=scale, grayscale=True).to_pil()
         buf = io.BytesIO()
         img.save(buf, format="PNG")
         return buf.getvalue(), scale
     finally:
         doc.close()
+
+
+def render_scale(width_pt: float, height_pt: float, dpi: int = DPI, max_pixels: int = MAX_PIXELS) -> float:
+    """Pixels per PDF point for rendering: dpi / 72, lowered so the image stays within max_pixels."""
+    scale = dpi / 72
+    area = max(1.0, float(width_pt)) * max(1.0, float(height_pt))
+    if area * scale * scale > max_pixels:
+        scale = (max_pixels / area) ** 0.5
+    return scale
 
 
 def parse_tsv(tsv: str, scale: float, min_conf: float = 30.0) -> list[dict]:

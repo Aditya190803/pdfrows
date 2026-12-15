@@ -1,3 +1,5 @@
+import io
+
 import pytest
 
 import pdfrows
@@ -46,3 +48,26 @@ def test_parse_tsv_scales_boxes():
     words = ocr.parse_tsv(tsv, scale=300 / 72)
     assert [w["text"] for w in words] == ["Hello"]
     assert words[0]["x0"] == pytest.approx(72.0) and words[0]["top"] == pytest.approx(144.0)
+
+
+def test_render_scale_caps_huge_pages():
+    a4 = ocr.render_scale(595, 842)
+    assert a4 == pytest.approx(300 / 72)   # normal pages keep full resolution
+    big = ocr.render_scale(14400, 14400)    # 200 x 200 inches, the PDF maximum
+    assert (14400 * big) ** 2 <= ocr.MAX_PIXELS * 1.0001
+
+
+def test_huge_page_renders_within_limit(tmp_path):
+    from reportlab.pdfgen import canvas
+
+    path = tmp_path / "huge.pdf"
+    c = canvas.Canvas(str(path), pagesize=(14400, 14400))
+    c.rect(10, 10, 100, 100, fill=1)
+    c.showPage()
+    c.save()
+    png, scale = ocr._render(path.read_bytes(), 0, None, ocr.DPI)
+    from PIL import Image
+
+    w, h = Image.open(io.BytesIO(png)).size
+    assert w * h <= ocr.MAX_PIXELS * 1.001
+    assert scale == pytest.approx(ocr.render_scale(14400, 14400))
