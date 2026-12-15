@@ -42,7 +42,8 @@ def test_extract_map_save_auto_and_privacy(client, samples, tmp_path):
     assert r["template"] is None and len(r["table"]["rows"]) == 45
     fields = ["Balance", "Date", "Description"]
     assign = ["Date", "Description", None, None, "Balance"]
-    out = client.post("/api/apply", json={"fields": fields, "assign": assign, "rows": r["table"]["rows"]}, headers=H).json
+    out = client.post("/api/apply", json={"fields": fields, "assign": assign, "rows": r["table"]["rows"]},
+                      headers=H).json
     assert out["rows"][0] == [samples["stmt_rows"][0][4], samples["stmt_rows"][0][0], samples["stmt_rows"][0][1]]
 
     s = client.post("/api/templates", json={"name": "Bank", "fields": fields, "assign": assign,

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PDF to CSV</title>
+  <title>pdfrows: PDF to CSV</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -13,6 +13,7 @@
     <button class="navbtn" data-view="extract">Extract</button>
     <button class="navbtn" data-view="templates">Templates</button>
     <button class="navbtn" data-view="admin" id="nav-admin" hidden>Users</button>
+    <button class="navbtn" data-view="account">Account</button>
     <span id="whoami" class="muted"></span>
     <button id="logout" class="link">Sign out</button>
   </nav>
@@ -30,7 +31,8 @@
       <label>Password <input name="password" type="password" autocomplete="current-password" required minlength="8"></label>
       <button type="submit" class="primary" id="auth-submit">Sign in</button>
     </form>
-    <p class="muted"><button class="link" id="auth-toggle">Create an account</button></p>
+    <p class="muted" id="auth-toggle-wrap"><button class="link" id="auth-toggle">Create an account</button></p>
+    <p class="muted" id="signup-closed" hidden>New accounts are created by an admin.</p>
   </section>
 
   <!-- Waiting for approval -->
@@ -47,8 +49,17 @@
       <label id="drop" class="drop">
         <input type="file" id="file" accept="application/pdf,.pdf" hidden>
         <span><b>Choose a PDF</b> or drop it here</span>
-        <small class="muted">Text-based PDFs only. The file is processed in memory and never stored.</small>
+        <small class="muted" id="drop-note">The file is processed in memory and never stored.</small>
       </label>
+      <details id="upload-options" class="options">
+        <summary>Options: pages, password<span id="ocr-summary">, scanned PDFs</span></summary>
+        <div class="row">
+          <label>Pages <input id="opt-pages" placeholder="all, or e.g. 1-3,5" maxlength="100"></label>
+          <label>PDF password <input id="opt-password" type="password" autocomplete="off" maxlength="200"></label>
+          <label class="check" id="opt-ocr-wrap"><input id="opt-ocr" type="checkbox"> Read scanned pages with OCR</label>
+        </div>
+        <small class="muted">Choose these before picking the file, or pick the file again after changing them.</small>
+      </details>
       <p id="busy" class="muted" hidden>Reading layout…</p>
     </div>
 
@@ -64,7 +75,7 @@
 
     <div id="mapping" class="card" hidden>
       <h2>2. Choose your fields</h2>
-      <p class="muted">Output columns follow this order. Tick <i>required</i> to drop rows where that field is empty (e.g. totals lines).</p>
+      <p class="muted">Output columns follow this order. Tick <i>required</i> to drop rows where that field is empty (e.g. totals lines). Set a type to clean values: numbers become plain decimals like -1234.50, dates become 2026-11-03.</p>
       <ol id="fields" class="fields"></ol>
       <form id="add-field" class="row">
         <input id="new-field" placeholder="New field name" maxlength="60">
@@ -102,6 +113,17 @@
     <p class="muted">Templates are private to your account. A new PDF whose column layout matches a template is extracted automatically.</p>
     <div class="tablewrap"><table id="tpl-table" class="grid"></table></div>
     <p id="tpl-empty" class="muted" hidden>No templates yet. Map a PDF on the Extract tab and save it.</p>
+  </section>
+
+  <!-- Account -->
+  <section id="view-account" class="view card narrow" hidden>
+    <h2>Change password</h2>
+    <form id="password-form">
+      <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+      <label>New password <input name="next" type="password" autocomplete="new-password" required minlength="8"></label>
+      <button type="submit" class="primary">Change password</button>
+    </form>
+    <p class="muted">Changing your password signs you out on every other device.</p>
   </section>
 
   <!-- Admin -->

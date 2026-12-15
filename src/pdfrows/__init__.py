@@ -10,11 +10,19 @@
 
 Scanned PDFs: pdfrows.detect_table("scan.pdf", ocr=True) (needs the Tesseract program).
 """
-from .extractor import (Column, ExtractionError, NoTextError, PasswordError, Table, apply_mapping,
-                        detect_table, parse_pages, read_layout)
+from .extractor import (
+                        Column,
+                        ExtractionError,
+                        NoTextError,
+                        PasswordError,
+                        Table,
+                        apply_mapping,
+                        detect_table,
+                        parse_pages,
+                        read_layout,
+)
 from .normalize import check_type, convert
-from .templates import (MATCH_THRESHOLD, NoTemplateMatch, Result, Template, TemplateStore,
-                        extract, to_csv)
+from .templates import MATCH_THRESHOLD, NoTemplateMatch, Result, Template, TemplateStore, extract, to_csv
 
 __version__ = "0.2.0"
 __all__ = [

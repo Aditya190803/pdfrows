@@ -8,10 +8,13 @@ const el = (tag, props = {}, ...kids) => {
   return e;
 };
 
+const TYPES = [["text", "Text"], ["number", "Number"], ["number:eu", "Number (1.234,56)"],
+  ["date:dmy", "Date d/m/y"], ["date:mdy", "Date m/d/y"], ["date:ymd", "Date y/m/d"]];
+
 const state = {
-  user: null, signup: false,
+  user: null, signup: false, features: {},
   table: null, filename: "",
-  fields: [],          // [{id, name, required}]
+  fields: [],          // [{id, name, required, type}]
   assign: [],          // per detected column: field id or null
   template: null,      // matched / loaded template {id, name}
   output: null,        // {fields, rows}
@@ -47,10 +50,17 @@ function show(view) {
 async function boot() {
   const me = await api("/api/me");
   state.user = me.user;
+  state.features = me.features || {};
+  $("#opt-ocr-wrap").hidden = !state.features.ocr;
+  $("#ocr-summary").hidden = !state.features.ocr;
+  $("#drop-note").textContent = (state.features.ocr ? "Text PDFs, or scanned ones with OCR. " : "Text-based PDFs only. ") +
+    `Up to ${state.features.max_mb} MB. The file is processed in memory and never stored.`;
   $("#nav").hidden = !me.user;
   if (!me.user) {
     state.signup = !!me.first_user;
     $("#first-user-note").hidden = !me.first_user;
+    $("#auth-toggle-wrap").hidden = me.registration === "closed";
+    $("#signup-closed").hidden = me.registration !== "closed";
     renderAuth(); show("auth"); return;
   }
   $("#whoami").textContent = me.user.username + (me.user.is_admin ? " (admin)" : "");
@@ -101,12 +111,15 @@ async function upload(file) {
   resetExtract(); flash("");
   state.filename = file.name;
   const fd = new FormData(); fd.append("file", file);
+  if ($("#opt-pages").value.trim()) fd.append("pages", $("#opt-pages").value.trim());
+  if ($("#opt-password").value) fd.append("password", $("#opt-password").value);
+  if ($("#opt-ocr").checked && state.features.ocr) fd.append("ocr", "1");
   $("#busy").hidden = false;
   try {
     const r = await api("/api/extract", { method: "POST", body: fd });
     state.table = r.table;
     if (r.template) {
-      loadMapping(r.template.fields, r.template.required, r.template.assign);
+      loadMapping(r.template.fields, r.template.required, r.template.assign, r.template.types);
       state.template = { id: r.template.id, name: r.template.name };
       state.output = r.output;
       $("#matched-name").textContent = r.template.name;
@@ -121,14 +134,21 @@ async function upload(file) {
       renderMapping(); refresh();
     }
   } catch (err) {
-    flash(err.message);
+    const code = err.data && err.data.code;
+    if (code === "password") { $("#upload-options").open = true; $("#opt-password").focus(); }
+    if (code === "no_text" && err.data.ocr_available) {
+      $("#upload-options").open = true; $("#opt-ocr").checked = true;
+      flash(err.message + " OCR is now ticked under Options: pick the file again.");
+    } else {
+      flash(err.message);
+    }
   } finally {
     $("#busy").hidden = true; $("#file").value = "";
   }
 }
 
-function loadMapping(fieldNames, required, assignNames) {
-  state.fields = fieldNames.map((n) => ({ id: nextId++, name: n, required: required.includes(n) }));
+function loadMapping(fieldNames, required, assignNames, types = {}) {
+  state.fields = fieldNames.map((n) => ({ id: nextId++, name: n, required: required.includes(n), type: types[n] || "text" }));
   const byName = Object.fromEntries(state.fields.map((f) => [f.name, f.id]));
   state.assign = assignNames.map((n) => (n && byName[n]) || null);
 }
@@ -144,10 +164,14 @@ function renderMapping() {
     name.oninput = () => { f.name = name.value; renderDetected(); refreshSoon(); };
     const req = el("input", { type: "checkbox", checked: f.required });
     req.onchange = () => { f.required = req.checked; refresh(); };
+    const type = el("select", { ariaLabel: "Value type", title: "Clean up values" });
+    TYPES.forEach(([v, label]) => type.append(el("option", { value: v, textContent: label, selected: f.type === v })));
+    type.onchange = () => { f.type = type.value; refresh(); };
     const btn = (label, title, fn, disabled = false) => { const b = el("button", { type: "button", className: "small", textContent: label, title, disabled }); b.onclick = fn; return b; };
     ol.append(el("li", {}, el("div", { className: "row" },
       name,
-      el("label", { className: "row", style: "margin:0" }, req, " required"),
+      type,
+      el("label", { className: "row inline" }, req, " required"),
       btn("↑", "Move up", () => move(i, -1), i === 0),
       btn("↓", "Move down", () => move(i, 1), i === state.fields.length - 1),
       btn("✕", "Remove field", () => removeField(f.id)),
@@ -169,13 +193,13 @@ function removeField(id) {
 $("#add-field").onsubmit = (e) => {
   e.preventDefault();
   const n = $("#new-field").value.trim(); if (!n) return;
-  state.fields.push({ id: nextId++, name: n, required: false });
+  state.fields.push({ id: nextId++, name: n, required: false, type: "text" });
   $("#new-field").value = ""; renderMapping(); refresh();
 };
 document.querySelectorAll(".preset").forEach((b) => (b.onclick = () => {
   const names = b.dataset.preset.split(",");
   const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-  state.fields = names.map((n) => ({ id: nextId++, name: n, required: false }));
+  state.fields = names.map((n) => ({ id: nextId++, name: n, required: false, type: "text" }));
   // Re-map columns whose header matches a preset field name.
   state.assign = state.table.columns.map((c) => (state.fields.find((f) => norm(f.name) === norm(c.label)) || {}).id || null);
   renderMapping(); refresh();
@@ -196,6 +220,12 @@ function renderDetected() {
   tbl.replaceChildren(el("thead", {}, head), body);
 }
 
+function typesPayload() {
+  const out = {};
+  state.fields.forEach((f) => { if (f.type && f.type !== "text") out[f.name.trim()] = f.type; });
+  return out;
+}
+
 let timer;
 function refreshSoon() { clearTimeout(timer); timer = setTimeout(refresh, 300); }
 async function refresh() {
@@ -205,6 +235,7 @@ async function refresh() {
       fields: state.fields.map((f) => f.name.trim()),
       required: state.fields.filter((f) => f.required).map((f) => f.name.trim()),
       assign: state.assign.map((a) => (a ? byId[a] : null)),
+      types: typesPayload(),
       rows: state.table.rows,
     } });
     flash(""); renderResults();
@@ -243,6 +274,7 @@ $("#save-template").onsubmit = async (e) => {
     fields: state.fields.map((f) => f.name.trim()),
     required: state.fields.filter((f) => f.required).map((f) => f.name.trim()),
     assign: state.assign.map((a) => (a ? byId[a] : null)),
+    types: typesPayload(),
     signature: state.table.signature,
   };
   try {
@@ -278,6 +310,17 @@ async function loadTemplates() {
   } catch (err) { flash(err.message); }
 }
 
+// ------------------------------------------------------------------ account tab
+
+$("#password-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    await api("/api/password", { json: { current_password: f.current.value, new_password: f.next.value } });
+    f.reset(); flash("Password changed. Other devices are signed out.", true);
+  } catch (err) { flash(err.message); }
+};
+
 // ------------------------------------------------------------------ admin tab
 
 async function loadUsers() {
@@ -300,6 +343,7 @@ async function loadUsers() {
           if (u.status !== "approved") actions.append(act(u, "approve", "Approve"));
           if (u.status === "pending") actions.append(act(u, "reject", "Reject"));
           actions.append(u.is_admin ? act(u, "revoke_admin", "Remove admin") : act(u, "make_admin", "Make admin"));
+          actions.append(act(u, "sign_out", "Sign out everywhere"));
           actions.append(act(u, "delete", "Delete"));
         }
         return el("tr", {},

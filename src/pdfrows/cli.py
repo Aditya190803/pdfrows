@@ -271,8 +271,9 @@ def cmd_check(_args):
     tess = ocr.tesseract_cmd()
     print(f"OCR (Tesseract): {tess or 'not found; scanned PDFs need it (see README)'}")
     try:
-        import flask
         from importlib.metadata import version
+
+        import flask
 
         print(f"Web app: available (Flask {version('flask')})")
         del flask
@@ -317,7 +318,8 @@ def _add_detect_options(s):
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="pdfrows", description="Rules-based PDF table extraction with reusable templates. No AI.")
+    p = argparse.ArgumentParser(prog="pdfrows",
+                                description="Rules-based PDF table extraction with reusable templates. No AI.")
     p.add_argument("--version", action="version", version=f"pdfrows {__version__}")
     p.add_argument("--store", help="template directory (default: $PDFROWS_HOME/templates or ~/.pdfrows/templates)")
     sub = p.add_subparsers(dest="cmd", required=True)

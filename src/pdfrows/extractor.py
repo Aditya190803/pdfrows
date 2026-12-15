@@ -294,8 +294,10 @@ def _split_cells(words: list[dict]) -> list[Cell]:
 # --------------------------------------------------------------------------- 2. detect
 
 _NUMERIC = re.compile(r"^[\s(+\-−]*[$€£₹¥]?\s*[\d.,]+\s*%?\)?\s*-?\s*(?:cr|dr|CR|DR|Cr|Dr)?$")
-_DATEISH = re.compile(r"\d{1,4}[/\-.]\d{1,2}([/\-.]\d{1,4})?|\d{1,2}[\s\-]+[A-Za-z]{3,9}([\s\-,]+\d{2,4})?"
-                      r"|[A-Za-z]{3,9}\s+\d{1,2}(,?\s+\d{2,4})?")
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_DATEISH = re.compile(r"\d{1,4}[/\-.]\d{1,2}([/\-.]\d{1,4})?"
+                      rf"|\b\d{{1,2}}(?:st|nd|rd|th)?[\s\-]+{_MONTH}(?:[\s\-,]+\d{{2,4}})?\b"
+                      rf"|\b{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?:,?\s+\d{{2,4}})?", re.IGNORECASE)
 
 
 def _looks_like_data(text: str) -> bool:
@@ -335,34 +337,28 @@ def detect_table_from_lines(lines: list[Line], page_width: float, page_count: in
     # Anchors: the widest lines. They define the column bands.
     anchors = [l for l in lines if len(l.cells) >= max_cells]
     columns = _cluster([c for l in anchors for c in l.cells])
-
-    # Ignore text above the first anchor on each page (titles, addresses, invoice headers).
-    first_anchor_top: dict[int, float] = {}
-    for l in anchors:
-        first_anchor_top[l.page] = min(first_anchor_top.get(l.page, l.top), l.top)
-
     min_cells = 2 if max_cells <= 3 else max(2, (max_cells + 1) // 2)
-    region: list[tuple[Line, list[str] | None]] = []   # every line of the table area, in order
-    skipped = 0
-    for l in lines:
-        if l.page not in first_anchor_top or l.top < first_anchor_top[l.page] - 0.5:
-            continue
-        row = _assign(l.cells, columns)
-        if row is None and len(l.cells) >= min_cells:
-            skipped += 1
-        region.append((l, row))
 
-    candidates = [(i, l, row) for i, (l, row) in enumerate(region)
-                  if row is not None and len(l.cells) >= min_cells]
+    # The table starts at the first anchor on each page; text above it (titles,
+    # addresses, invoice headers) is ignored. Pass 1 uses that to learn which columns
+    # always hold a date/number ("key" columns) and the row spacing.
+    start: dict[int, float] = {}
+    for l in anchors:
+        start[l.page] = min(start.get(l.page, l.top), l.top)
+    region, candidates, header_values, header_pos = _scan(lines, columns, start, min_cells)
+    first_data = [region[i][1] for i, _, row in candidates if row != header_values]
+    data_like = _data_columns(first_data, len(columns))
+    # Rows with few cells count too, as long as they carry a date/number of their own.
+    row_like = [row for _, row in region if row is not None and row != header_values
+                and any(row[k] and k in data_like and _looks_like_data(row[k]) for k in range(len(row)))]
+    key_cols = _anchor_columns(row_like or first_data, len(columns))
+    pitch = _row_pitch([region[i][0] for i, _, row in candidates if row != header_values])
 
-    # Header: first candidate where no cell looks like data.
-    header_values: list[str] | None = None
-    header_pos = None
-    for i, l, row in candidates[:3]:
-        filled = [v for v in row if v]
-        if len(filled) >= max(2, len(columns) // 2) and not any(_looks_like_data(v) for v in filled):
-            header_values, header_pos = row, i
-            break
+    # Pass 2: a page whose first full-width line comes after some sparser data rows
+    # (no header, empty cells) starts earlier: walk up while lines still look like rows.
+    if key_cols:
+        start = _extend_start(lines, columns, start, min_cells, key_cols, pitch)
+        region, candidates, header_values, header_pos = _scan(lines, columns, start, min_cells)
     has_header = header_values is not None
 
     labels = list(header_values) if header_values else [""] * len(columns)
@@ -382,42 +378,35 @@ def detect_table_from_lines(lines: list[Line], page_width: float, page_count: in
     for i, col in enumerate(columns):
         col.label = labels[i] or f"Column {i + 1}"
 
-    data_pos = [i for i, l, row in candidates if i not in header_like]
-    data_rows = [region[i][1] for i in data_pos]
-    anchor_cols = _anchor_columns(data_rows, len(columns)) if merge_wrapped else []
-    data_like = _data_columns(data_rows, len(columns))
+    data_set = {i for i, _, _ in candidates if i not in header_like}
 
     rows: list[list[str]] = []
     row_pages: list[int] = []
     merged = 0
-    if anchor_cols and data_pos:
-        pitch = _row_pitch([region[i][0] for i in data_pos])
-        data_set = set(data_pos)
-        last_line: Line | None = None
-        for j, (l, row) in enumerate(region):
-            if j in header_like:
-                continue
-            filled = [k for k, v in enumerate(row or []) if v]
-            if (row is not None and rows and last_line is not None and filled
-                    and l.page == last_line.page and 0 < l.top - last_line.top <= pitch * 1.25
-                    and not any(k in anchor_cols or k in data_like for k in filled)):
-                # Wrapped text: no date/amount of its own, tight under the row above.
-                for k in filled:
-                    rows[-1][k] = f"{rows[-1][k]} {row[k]}".strip()
-                merged += 1
-                last_line = l
-            elif j in data_set:
-                rows.append(list(row))
-                row_pages.append(l.page + 1)
-                last_line = l
-            else:
-                last_line = None   # any other line ends the wrapping
-    else:
-        for i in data_pos:
-            rows.append(list(region[i][1]))
-            row_pages.append(region[i][0].page + 1)
+    last_line: Line | None = None
+    for j, (l, row) in enumerate(region):
+        if j in header_like:
+            continue
+        filled = [k for k, v in enumerate(row or []) if v]
+        near_prev = (last_line is not None and l.page == last_line.page
+                     and 0 < l.top - last_line.top <= pitch * 1.25)
+        if (merge_wrapped and key_cols and row is not None and rows and near_prev and filled
+                and not any(k in key_cols or k in data_like for k in filled)):
+            # Wrapped text: no date/amount of its own, tight under the row above.
+            for k in filled:
+                rows[-1][k] = f"{rows[-1][k]} {row[k]}".strip()
+            merged += 1
+            last_line = l
+        elif j in data_set or (row is not None and _is_sparse_row(row, key_cols)
+                               and (near_prev or not rows or _next_row_close(region, j, data_set, pitch))):
+            rows.append(list(row))
+            row_pages.append(l.page + 1)
+            last_line = l
+        else:
+            last_line = None   # any other line ends the wrapping
 
     warnings = []
+    skipped = sum(1 for l, row in region if row is None and len(l.cells) >= min_cells)
     if skipped:
         warnings.append(f"{skipped} line(s) did not fit the detected columns and were ignored.")
     if merged:
@@ -425,6 +414,56 @@ def detect_table_from_lines(lines: list[Line], page_width: float, page_count: in
     if not rows:
         warnings.append("Columns were found but no data rows.")
     return Table(columns, rows, page_width, has_header, page_count, warnings, row_pages=row_pages)
+
+
+def _scan(lines, columns, start, min_cells):
+    """Lines of the table area (with their column assignment), the full-enough ones
+    ("candidates"), and the header row if one is found."""
+    region: list[tuple[Line, list[str] | None]] = []
+    for l in lines:
+        if l.page not in start or l.top < start[l.page] - 0.5:
+            continue
+        region.append((l, _assign(l.cells, columns)))
+    candidates = [(i, l, row) for i, (l, row) in enumerate(region)
+                  if row is not None and len(l.cells) >= min_cells]
+    for i, _l, row in candidates[:3]:
+        filled = [v for v in row if v]
+        if len(filled) >= max(2, len(columns) // 2) and not any(_looks_like_data(v) for v in filled):
+            return region, candidates, row, i
+    return region, candidates, None, None
+
+
+def _is_sparse_row(row: list[str], key_cols: list[int]) -> bool:
+    """A line with few cells is still a data row when its first key column (usually the
+    date or reference) holds a date/number, and either every key column is filled or the
+    line holds nothing but dates/numbers. A bare total under an amount column, or a
+    'Closing balance' line, has no date of its own and is left out."""
+    if not key_cols or not (row[key_cols[0]] and _looks_like_data(row[key_cols[0]])):
+        return False
+    return all(row[k] for k in key_cols) or all(_looks_like_data(v) for v in row if v)
+
+
+def _next_row_close(region, j, data_set, pitch) -> bool:
+    l = region[j][0]
+    for k in range(j + 1, len(region)):
+        if k in data_set:
+            nxt = region[k][0]
+            return nxt.page == l.page and 0 < nxt.top - l.top <= pitch * 1.25
+    return False
+
+
+def _extend_start(lines, columns, start, min_cells, key_cols, pitch) -> dict[int, float]:
+    out = dict(start)
+    for page, top in start.items():
+        above = [l for l in lines if l.page == page and l.top < top - 0.5]
+        cur = top
+        for l in reversed(above):
+            row = _assign(l.cells, columns)
+            if row is None or cur - l.top > pitch * 1.25 or not _is_sparse_row(row, key_cols):
+                break
+            cur = l.top
+        out[page] = cur
+    return out
 
 
 def _header_extra_lines(lines: list[Line], head: Line, columns: list[Column]):

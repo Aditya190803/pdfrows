@@ -6,9 +6,9 @@ import io
 import json
 import os
 import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
 
 from . import extractor as ex
 from .normalize import check_type
@@ -32,7 +32,7 @@ class Template:
     @classmethod
     def from_assign(cls, name: str, table: ex.Table, fields: Sequence[str],
                     assign: Sequence[str | None], required: Iterable[str] = (),
-                    types: Mapping[str, str] | None = None) -> "Template":
+                    types: Mapping[str, str] | None = None) -> Template:
         """assign[i] = field name for detected column i, or None to skip."""
         name = _check_name(name)
         fields = _check_fields(fields)
@@ -48,7 +48,7 @@ class Template:
 
     @classmethod
     def from_mapping(cls, name: str, table: ex.Table, mapping: Mapping[str, str | int | Sequence[str | int]],
-                     required: Iterable[str] = (), types: Mapping[str, str] | None = None) -> "Template":
+                     required: Iterable[str] = (), types: Mapping[str, str] | None = None) -> Template:
         """mapping = {field: column or [columns]} in output order. A column is its header
         label (case-insensitive) or 0-based index. Several columns are merged.
         types = {field: "number" | "date:dmy" | ...} optional value clean-up."""
@@ -78,7 +78,7 @@ class Template:
         return {"format": FORMAT_VERSION} | asdict(self)
 
     @classmethod
-    def from_dict(cls, d: dict) -> "Template":
+    def from_dict(cls, d: dict) -> Template:
         return cls(name=d["name"], fields=list(d["fields"]), columns=list(d["columns"]),
                    signature=list(d["signature"]), required=list(d.get("required") or []),
                    times_used=int(d.get("times_used") or 0), types=dict(d.get("types") or {}))
@@ -151,7 +151,8 @@ class TemplateStore:
             except ValueError:
                 other = tpl.name
             if other.lower() != tpl.name.lower():
-                raise ValueError(f"Template name {tpl.name!r} clashes with existing template {other!r}; pick another name.")
+                raise ValueError(f"Template name {tpl.name!r} clashes with existing template {other!r}; "
+                                 "pick another name.")
         tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(tpl.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(p)

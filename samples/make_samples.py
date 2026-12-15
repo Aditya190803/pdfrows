@@ -281,7 +281,7 @@ def scanned_statement(path: Path, dpi: int = 200):
     return rows
 
 
-def encrypted(path: Path, password: str = "secret"):
+def encrypted(path: Path, password: str = "secret"):  # noqa: S107 (sample file)
     from reportlab.lib import pdfencrypt
 
     tmp = path.with_name(path.stem + "_plain.pdf")
