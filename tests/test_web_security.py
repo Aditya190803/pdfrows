@@ -1,4 +1,5 @@
 """Web app: security headers, sign-in limits, sessions, validation and upload options."""
+import os
 import sqlite3
 
 import pytest
@@ -260,3 +261,12 @@ def test_migrates_0_1_database(tmp_path, monkeypatch):
     assert login(c, "alice").status_code == 200
     t = c.get("/api/templates").json["templates"][0]
     assert t["name"] == "Old" and t["types"] == {}
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_data_folder_is_private(tmp_path, monkeypatch):
+    monkeypatch.setenv("PDFROWS_HOME", str(tmp_path / "home"))
+    create_app()
+    web = tmp_path / "home" / "web"
+    assert web.stat().st_mode & 0o077 == 0
+    assert (web / "secret_key").stat().st_mode & 0o077 == 0

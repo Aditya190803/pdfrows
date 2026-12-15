@@ -34,7 +34,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' 
 def create_app(test_config: dict | None = None) -> Flask:
     home = Path(os.environ.get("PDFROWS_HOME") or Path.home() / ".pdfrows") / "web"
     app = Flask(__name__, instance_path=str(home.resolve()), static_folder="static")
-    Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+    # Private folder: it holds the user database and the session key.
+    Path(app.instance_path).mkdir(mode=0o700, parents=True, exist_ok=True)
 
     secure = os.environ.get("PDFROWS_SECURE_COOKIES") == "1"
     app.config.update(

@@ -357,8 +357,9 @@ def build_parser():
     s.set_defaults(func=cmd_check)
 
     s = sub.add_parser("serve", help="run the web app (needs pdfrows[web])")
-    s.add_argument("--host", default="127.0.0.1")
-    s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--host", default="127.0.0.1",
+                   help="address to listen on (default 127.0.0.1; use 0.0.0.0 in a container)")
+    s.add_argument("--port", type=int, default=8000, help="port (default 8000)")
     s.add_argument("--threads", type=int, default=4, help="worker threads (waitress)")
     s.set_defaults(func=cmd_serve)
     return p

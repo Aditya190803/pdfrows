@@ -1,0 +1,9 @@
+.venv
+.git
+build
+dist
+**/__pycache__
+**/*.egg-info
+.pytest_cache
+.ruff_cache
+samples/*.pdf
